@@ -1,27 +1,33 @@
+
 # Nuke built-in rules.
 .SUFFIXES:
 
 # Delete the target of a failed recipe.
 .DELETE_ON_ERROR:
 
-# Default user QEMU flags. These are appended to the QEMU command calls.
-QEMUFLAGS := -m 2G
-QEMU_MACHINE := -M q35
+# QEMU audio output.
+QEMU_AUDIO := -audiodev pa,id=audio0
+
+# QEMU machine configuration.
+QEMU_MACHINE := -M q35,pcspk-audiodev=audio0
 QEMU_CPU :=
-# Uncomment this line and comment out/remove the xHCI/USB keyboard/mouse
-# block below if the kernel does not support xHCI/USB and wants legacy
-# PS/2 keyboard and mouse instead.
-#QEMU_DEVICES :=
+
+# Default user QEMU flags.
+QEMUFLAGS := -m 2G
+
+# USB devices.
 QEMU_DEVICES := \
     -device qemu-xhci \
     -device usb-kbd \
     -device usb-mouse
 
 override QEMUFLAGS := \
+    $(QEMU_AUDIO) \
     $(QEMU_MACHINE) \
     $(QEMU_CPU) \
     $(QEMU_DEVICES) \
     $(QEMUFLAGS)
+
 override QEMU_UEFI_FW := \
     -drive if=pflash,unit=0,format=raw,file=edk2-ovmf-bins/ovmf-code-x86_64.fd,readonly=on
 
@@ -30,21 +36,18 @@ override IMAGE_NAME := template
 # User controllable size of the HDD image, in MiB.
 HDD_SIZE := 64
 
-# Internal HDD geometry that should not be changed by the user. Older mtools
-# require one; 64 heads of 32 sectors make a cylinder exactly 1 MiB in size.
+# Internal HDD geometry.
 override HDD_HEADS := 64
 override HDD_SECTORS_PER_TRACK := 32
 override HDD_CYLINDER_SECTORS := $(shell echo $$(( $(HDD_HEADS) * $(HDD_SECTORS_PER_TRACK) )))
 
-# Internal HDD partition layout that should not be changed by the user. sgdisk
-# lays the partition out as GPT before converting the table to MBR, so the
-# first and last cylinders are left to the GPT structures.
+# Internal HDD partition layout.
 override HDD_PART_START := $(HDD_CYLINDER_SECTORS)
 override HDD_PART_SECTORS := $(shell echo $$(( ($(HDD_SIZE) - 2) * $(HDD_CYLINDER_SECTORS) )))
 override HDD_PART_END := $(shell echo $$(( $(HDD_PART_START) + $(HDD_PART_SECTORS) - 1 )))
 override HDD_PART_OFFSET := $(shell echo $$(( $(HDD_PART_START) * 512 )))
 
-# Toolchain for building the 'limine' executable for the host.
+# Host toolchain.
 HOST_CC := cc
 HOST_CFLAGS := -g -O2 -pipe
 HOST_CPPFLAGS :=
@@ -96,26 +99,21 @@ edk2-ovmf-bins: edk2-ovmf-bins.tar.gz
 limine-binary.tar.gz:
 	curl -fL -o $@ https://github.com/Limine-Bootloader/Limine/releases/latest/download/limine-binary.tar.gz
 
-# Date the source by the tarball, not the release inside it, so that what
-# is made from it is remade whenever it is extracted. Not by the clock, as
-# some touch use a finer one than file writes, dating it after what follows.
 limine-binary/limine.c: limine-binary.tar.gz
 	rm -rf limine-binary
 	gunzip < limine-binary.tar.gz | tar -xf -
 	touch -r limine-binary.tar.gz $@
 
-# The utility depends on records of the variables it is built with, named
-# after them, which are compared here and remade when they differ. They are
-# made after extracting, which removes them.
 override VARSFILES := $(addprefix limine-binary/,HOST_CC HOST_CFLAGS HOST_CPPFLAGS HOST_LDFLAGS HOST_LIBS)
 override CHANGED_VARSFILES := $(foreach f,$(VARSFILES),$(shell printf '%s\n' '$(subst ','\'',$($(notdir $(f))))' | cmp -s - $(f) 2>/dev/null || echo $(f)))
+
 .PHONY: FORCE
 FORCE:
+
 $(CHANGED_VARSFILES): FORCE
 $(VARSFILES): limine-binary/limine.c
 	@printf '%s\n' '$(subst ','\'',$($(notdir $@)))' > $@
 
-# Remove the utility first, as its makefile does not track the toolchain.
 limine-binary/limine: limine-binary/limine.c $(VARSFILES)
 	rm -f $@
 	$(MAKE) -C limine-binary \
@@ -158,15 +156,3 @@ $(IMAGE_NAME).hdd: limine-binary/limine kernel
 	mmd -i $(IMAGE_NAME).hdd@@$(HDD_PART_OFFSET) ::/EFI ::/EFI/BOOT ::/boot ::/boot/limine
 	mcopy -i $(IMAGE_NAME).hdd@@$(HDD_PART_OFFSET) kernel/bin/kernel ::/boot
 	mcopy -i $(IMAGE_NAME).hdd@@$(HDD_PART_OFFSET) limine.conf limine-binary/limine-bios.sys ::/boot/limine
-	mcopy -i $(IMAGE_NAME).hdd@@$(HDD_PART_OFFSET) limine-binary/BOOTX64.EFI ::/EFI/BOOT
-	mcopy -i $(IMAGE_NAME).hdd@@$(HDD_PART_OFFSET) limine-binary/BOOTIA32.EFI ::/EFI/BOOT
-
-.PHONY: clean
-clean:
-	$(MAKE) -C kernel clean
-	rm -rf iso_root $(IMAGE_NAME).iso $(IMAGE_NAME).hdd
-
-.PHONY: distclean
-distclean: clean
-	$(MAKE) -C kernel distclean
-	rm -rf limine-binary limine-binary.tar.gz edk2-ovmf-bins edk2-ovmf-bins.tar.gz
