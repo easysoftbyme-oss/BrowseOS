@@ -1,2 +1,16 @@
 # BrowseOS
-BrowseOS is an operating system that has been in development since 2026 and is designed for hardware with low specifications.
+
+*BrowseOS is a lightweight, Limine-based operating system that has been under development since 2026.*
+
+
+
+***Release notes:***
+
+
+
+***pre26***
+
+* *Basic system structure established.*
+* *1024x768 VGA graphics added.*
+* *PS/2 mouse support added.*
+
