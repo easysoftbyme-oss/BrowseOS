@@ -1,21 +1,20 @@
 
 @echo off
-title BrowseOS - Git Auto Commit
+cd /d "%USERPROFILE%"
+title BrowseOS Commit + Push
 
 echo ==============================
-echo       BrowseOS Git Commit
+echo     BrowseOS Git Upload
 echo ==============================
-echo.
 
-wsl -d Ubuntu -- bash -lc "cd ~/BrowseOS-base && git add -A && git commit -m 'Auto commit'"
+wsl -d Ubuntu -- bash -lc "cd ~/BrowseOS-base && git add -A && (git diff --cached --quiet || git commit -m 'Auto commit') && git push"
 
-if %errorlevel%==0 (
+if errorlevel 1 (
     echo.
-    echo [BASARILI] Commit tamamlandi.
+    echo [HATA] Git islemi basarisiz!
 ) else (
     echo.
-    echo [HATA] Git islemi basarisiz.
+    echo [BASARILI] Commit + Push tamamlandi!
 )
 
-echo.
 pause
